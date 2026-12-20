@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>多平台极速价差对冲 · 多合一控制台</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="top-left">
+      <span class="brand-dot"></span>
+      <span class="top-title">多平台极速价差对冲</span>
+      <span id="badge-mode" class="badge blue">纸面模式</span>
+      <span id="badge-auto" class="badge">已停止</span>
+      <span id="badge-engine" class="badge">引擎启动中</span>
+    </div>
+    <div class="top-actions">
+      <button id="btn-auto-start" class="btn success" type="button">开启自动交易</button>
+      <button id="btn-auto-drain" class="btn warn" type="button" title="停止开新单，让后台规则和实时盘口止盈把现有仓位慢慢平掉">有序退出</button>
+      <button id="btn-close-all" class="btn danger" type="button">紧急全平</button>
+      <button id="btn-reconcile" class="btn" type="button">重新核对</button>
+      <button id="btn-refresh-bal" class="btn" type="button">刷新余额</button>
+      <button id="btn-passwd" class="btn" type="button">改密码</button>
+      <button id="btn-logout" class="btn" type="button">退出登录</button>
+    </div>
+    <div id="ws-strip" class="ws-strip"></div>
+  </header>
+
+  <main class="container">
+    <div id="alert-area" class="toast-area"></div>
+    <div id="pause-banner" class="banner error hidden">
+      <span id="pause-banner-text">开新仓已触发熔断暂停</span>
+      <span class="grow"></span>
+      <button id="btn-resume-pause" class="btn primary sm" type="button">解除熔断恢复开仓</button>
+    </div>
+
+    <!-- ① 打勾选择对冲平台 & API 密钥 -->
+    <section class="card" id="sec-platforms">
+      <div class="card-head">
+        <span class="step-num">1</span>
+        <h2>选择对冲平台（打勾即选） &amp; 加密配置 API</h2>
+        <div class="profile-bar">
+          <span class="muted small">账号配置：</span>
+          <select id="profile-select"></select>
+          <button id="btn-profile-new" class="btn sm" type="button">新建</button>
+          <button id="btn-profile-switch" class="btn sm" type="button">切换</button>
+          <button id="btn-profile-del" class="btn sm danger" type="button">删除</button>
+        </div>
+      </div>
+
+      <div class="venue-group-label">主力对冲平台（8 家 · 成熟可两两自动组队）</div>
+      <div id="venue-grid-main" class="venue-grid"></div>
+
+      <div class="venue-group-label">扩展平台（3 家 · 按需勾选启用）</div>
+      <div id="venue-grid-extra" class="venue-grid"></div>
+
+      <div class="pairs-wrap">
+        <div class="small">
+          <b>已激活的对冲配对组合</b>
+          <span id="pair-summary-text" class="muted"></span>
+        </div>
+        <div id="pair-pills" class="pair-pills"></div>
+      </div>
+
+      <div id="cred-area" class="cred-grid"></div>
+
+      <details class="panel-fold">
+        <summary>引擎级与安全选项（基差预热分钟数 / HL 极速 bbo / 平仓滑点保护 / 日亏熔断）</summary>
+        <div class="param-grid">
+          <label class="field" title="每个币每个时段攒够多少分钟基差历史才给出「正常基差」开始自动开仓；默认 15 分钟即可快速预热，想要更稳可填 60~120">
+            <span>基差预热分钟数</span>
+            <input id="eng-warmup" type="number" min="1" max="1440" step="1" />
+          </label>
+          <label class="field" title="bbo = Hyperliquid/Entropy 顶档极速推送（变动即推）；l2 = 20 档深度但较慢（5~12 秒）">
+            <span>Hyperliquid 行情模式</span>
+            <select id="eng-hl-book">
+              <option value="bbo">bbo 顶档极速（推荐）</option>
+              <option value="l2">l2 20档深度</option>
+            </select>
+          </label>
+          <label class="field" title="平仓/回滚/减仓时的限价保护滑点，默认 0.5%">
+            <span>平仓滑点保护 (%)</span>
+            <input id="eng-slippage" type="number" min="0.01" max="5" step="0.05" />
+          </label>
+          <label class="field" title="单个 UTC 日累计已实现亏损达到该值时拒绝开新仓">
+            <span>每日最大亏损熔断 ($)</span>
+            <input id="eng-daily-loss" type="number" min="1" step="10" />
+          </label>
+          <label class="field">
+            <span>实盘规则巡检间隔 (秒)</span>
+            <input id="eng-live-watch" type="number" min="5" max="300" step="1" />
+          </label>
+          <label class="field">
+            <span>纸面规则巡检间隔 (秒)</span>
+            <input id="eng-paper-watch" type="number" min="5" max="300" step="1" />
+          </label>
+          <label class="field" title="低频拉取身份簇校验（默认 180 秒，避免占用 Lighter RH 接口限频）">
+            <span>身份核验扫描间隔 (秒)</span>
+            <input id="eng-scan-sec" type="number" min="60" max="600" step="10" />
+          </label>
+          <label class="field">
+            <span>提醒门槛 (%)</span>
+            <input id="eng-alert-pct" type="number" min="0.001" max="5" step="0.01" />
+          </label>
+        </div>
+        <div class="check-row">
+          <label class="check-item"><input id="eng-hl-ws-orders" type="checkbox" /> 启用 Hyperliquid 常驻 WS 下单通道</label>
+          <label class="check-item"><input id="eng-equities-only" type="checkbox" /> 只监控股票/指数/商品（过滤加密货币）</label>
+          <label class="check-item"><input id="eng-allow-bitget-mexc" type="checkbox" /> 允许 Bitget ↔ MEXC 直接配对（默认关闭）</label>
+        </div>
+      </details>
+
+      <div class="sub-actions">
+        <button id="btn-save-platforms" class="btn primary" type="button">保存勾选平台与密钥</button>
+        <button id="btn-toggle-live" class="btn warn" type="button">开启实盘账户连接</button>
+        <span id="platform-dirty-hint" class="small warn-text hidden">有未保存的平台/密钥改动</span>
+        <span class="grow"></span>
+        <span class="small muted">私钥经 AES-256-GCM 静态加密，磁盘绝无明文 .env</span>
+      </div>
+    </section>
+
+    <!-- ② 自动交易策略参数 -->
+    <section class="card" id="sec-auto">
+      <div class="card-head">
+        <span class="step-num">2</span>
+        <h2>自动交易策略参数（运行中改完保存立即热生效）</h2>
+        <span id="auto-status-text" class="small muted"></span>
+        <span class="grow"></span>
+        <span id="auto-dirty-hint" class="small warn-text hidden">有未保存的策略改动</span>
+      </div>
+
+      <div id="auto-disabled-banner" class="banner error hidden"></div>
+      <div id="auto-stats" class="stats-grid"></div>
+
+      <div class="param-grid">
+        <label class="field">
+          <span>自动交易账户</span>
+          <select id="auto-mode">
+            <option value="paper">纸面（真实盘口模拟）</option>
+            <option value="live">实盘（真实资金下单）</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>单腿名义金额 (USDT)</span>
+          <input id="auto-size-usdt" type="number" min="10" step="10" />
+        </label>
+        <label class="field">
+          <span>杠杆倍数 (整数)</span>
+          <input id="auto-leverage" type="number" min="1" max="100" step="1" />
+        </label>
+        <label class="field">
+          <span>触发净利门槛 (%) <em id="bp-min-net" class="bp-hint"></em></span>
+          <input id="auto-min-net" type="number" min="0" step="0.005" />
+        </label>
+        <label class="field" title="连续达标多久才开仓；填 0 = 看到信号立刻下，可填小数如 0.5">
+          <span>信号保持 (秒, 0=秒开)</span>
+          <input id="auto-hold-sec" type="number" min="0" max="600" step="0.1" />
+        </label>
+        <label class="field" title="满额后自动停止新开仓，只等现有仓位平仓释放名额">
+          <span>同时最多几单 (0=不限)</span>
+          <input id="auto-max-pos" type="number" min="0" step="1" />
+        </label>
+        <label class="field">
+          <span>每日最多开仓笔数 (0=不限)</span>
+          <input id="auto-daily-max" type="number" min="0" step="1" />
+        </label>
+        <label class="field">
+          <span>两次开仓最小间隔 (秒)</span>
+          <input id="auto-open-gap" type="number" min="5" max="600" step="1" />
+        </label>
+        <label class="field">
+          <span>止盈 (USDT, 留空不设)</span>
+          <input id="auto-tp-usdt" type="number" min="0" step="0.05" placeholder="留空不设" />
+        </label>
+        <label class="field">
+          <span>止盈 (% 名义, 留空不设)</span>
+          <input id="auto-tp-pct" type="number" min="0" step="0.01" placeholder="留空不设" />
+        </label>
+        <label class="field">
+          <span>止损 (USDT, 留空不设)</span>
+          <input id="auto-sl-usdt" type="number" min="0" step="0.1" placeholder="留空不设" />
+        </label>
+        <label class="field" title="逗号分隔如 NVDA,AAPL；留空 = 全部配对合约">
+          <span>只做这些币种 (留空=全部)</span>
+          <input id="auto-symbols" type="text" placeholder="全部" />
+        </label>
+        <label class="field" title="逗号分隔如 ANTHROPIC,OPENAI；留空 = 不排除">
+          <span>排除币种</span>
+          <input id="auto-exclude-symbols" type="text" placeholder="不排除" />
+        </label>
+        <label class="field" title="临时排除某个已连上的平台不参与自动开新仓，如 bitget">
+          <span>临时排除自动开仓平台</span>
+          <input id="auto-exclude-venues" type="text" placeholder="不排除" />
+        </label>
+      </div>
+
+      <div class="check-row">
+        <label class="check-item"><input id="auto-back-normal" type="checkbox" checked /> 回到同时段正常基差就平仓（按盘口核对）</label>
+        <label class="check-item"><input id="auto-cheap-first" type="checkbox" checked /> 先下低费率腿（如 Lighter/Entropy）</label>
+        <label class="check-item"><input id="auto-deduct-funding" type="checkbox" checked /> 扣减持仓期资金费成本</label>
+        <label class="check-item"><input id="auto-relative-normal" type="checkbox" /> 相对正常基差（允许负价差，需开回归平仓+止损）</label>
+      </div>
+
+      <details class="panel-fold">
+        <summary>高级极速与风控参数（强信号插队 / 5s 急行情过滤 / 深度缩单 / 补仓 / 强平保护 / 补保证金）</summary>
+        <div class="param-grid">
+          <label class="field">
+            <span>强信号插队倍数 (门槛×N)</span>
+            <input id="auto-instant-mult" type="number" min="1" step="0.5" placeholder="留空关" />
+          </label>
+          <label class="field">
+            <span>5秒急行情过滤 (%) <em id="bp-fast-move" class="bp-hint"></em></span>
+            <input id="auto-fast-move" type="number" min="0" step="0.01" placeholder="留空关" />
+          </label>
+          <label class="field">
+            <span>近12h偏离门槛 (%) <em id="bp-recent-gate" class="bp-hint"></em></span>
+            <input id="auto-recent-gate" type="number" min="0" step="0.01" placeholder="留空关" />
+          </label>
+          <label class="field">
+            <span>滑点缓冲 (%) <em id="bp-slip-buf" class="bp-hint"></em></span>
+            <input id="auto-slip-buf" type="number" min="0" step="0.01" />
+          </label>
+          <label class="field">
+            <span>往返费占毛利上限 (%)</span>
+            <input id="auto-fee-share" type="number" min="0" max="100" step="5" placeholder="留空关" />
+          </label>
+          <label class="field">
+            <span>止盈盘口门槛 (USDT)</span>
+            <input id="auto-tp-book-min" type="number" min="0" step="0.01" placeholder="同止盈金额" />
+          </label>
+          <label class="field">
+            <span>按盘口深度缩单 (占 %)</span>
+            <input id="auto-depth-fit" type="number" min="5" max="100" step="5" placeholder="留空固定" />
+          </label>
+          <label class="field">
+            <span>深度缩单最小单笔 ($)</span>
+            <input id="auto-depth-min" type="number" min="10" step="10" />
+          </label>
+          <label class="field">
+            <span>动态放大上限 (USDT, ≤1000)</span>
+            <input id="auto-size-max" type="number" min="10" max="1000" step="50" placeholder="留空固定" />
+          </label>
+          <label class="field">
+            <span>强制补第二腿最差价差 (%)</span>
+            <input id="auto-force-hedge" type="number" min="0" step="0.05" placeholder="留空回滚" />
+          </label>
+          <label class="field">
+            <span>同向更优补仓门槛 (%)</span>
+            <input id="auto-add-improve" type="number" min="0" step="0.01" placeholder="不补仓" />
+          </label>
+          <label class="field">
+            <span>每笔最多补仓 (次)</span>
+            <input id="auto-add-times" type="number" min="0" max="20" step="1" />
+          </label>
+          <label class="field">
+            <span>补仓后总名义倍数上限</span>
+            <input id="auto-add-mult" type="number" min="1" step="0.5" />
+          </label>
+          <label class="field">
+            <span>爆仓保护强平距离 (%)</span>
+            <input id="auto-liq-prot" type="number" min="0" max="90" step="1" placeholder="留空不设" />
+          </label>
+          <label class="field">
+            <span>自动补保证金触发线 (%)</span>
+            <input id="auto-margin-pct" type="number" min="0" max="90" step="1" placeholder="留空不设" />
+          </label>
+          <label class="field">
+            <span>自动补保证金上限 ($)</span>
+            <input id="auto-margin-max" type="number" min="0" step="5" placeholder="留空不设" />
+          </label>
+          <label class="field">
+            <span>超时退出 (小时)</span>
+            <input id="auto-timeout-h" type="number" min="0" step="0.5" placeholder="留空不设" />
+          </label>
+          <label class="field">
+            <span>超时最多亏 (USDT)</span>
+            <input id="auto-timeout-loss" type="number" min="0" step="0.05" placeholder="留空不设" />
+          </label>
+        </div>
+      </details>
+
+      <details id="binance-fold" class="panel-fold hidden">
+        <summary>Binance（币安）专属吃单 / Post-Only 只挂单 Maker 参数</summary>
+        <div class="check-row" style="margin-bottom:10px;margin-top:0;">
+          <label class="check-item"><input id="bn-only" type="checkbox" /> 只做币安配对</label>
+          <label class="check-item"><input id="bn-taker" type="checkbox" /> 启用币安吃单自动交易</label>
+          <label class="check-item"><input id="bn-maker" type="checkbox" /> 启用币安 Post-Only 只挂单 Maker（仅实盘）</label>
+        </div>
+        <div class="param-grid">
+          <label class="field">
+            <span>币安单腿名义 (USDT)</span>
+            <input id="bn-size" type="number" min="10" step="10" />
+          </label>
+          <label class="field">
+            <span>币安止损 (USDT)</span>
+            <input id="bn-sl" type="number" min="0" step="0.1" placeholder="同通用" />
+          </label>
+          <label class="field">
+            <span>币安同时最多笔数</span>
+            <input id="bn-max-pos" type="number" min="1" max="20" step="1" />
+          </label>
+          <label class="field">
+            <span>币安专属币种名单</span>
+            <input id="bn-symbols" type="text" placeholder="留空不做" />
+          </label>
+          <label class="field">
+            <span>Maker 挂单触发净利 (%)</span>
+            <input id="bn-maker-net" type="number" min="0" step="0.01" />
+          </label>
+          <label class="field">
+            <span>Maker 最长挂单秒数 (5~20)</span>
+            <input id="bn-maker-rest" type="number" min="5" max="20" step="1" />
+          </label>
+        </div>
+      </details>
+
+      <div id="auto-warnings"></div>
+      <div class="sub-actions">
+        <button id="btn-auto-save" class="btn primary" type="button">保存策略参数</button>
+        <span id="auto-extra-info" class="small muted"></span>
+      </div>
+    </section>
+
+    <!-- ③ 实时高频价差监控大表 -->
+    <section class="card" id="sec-spread">
+      <div class="card-head">
+        <span class="step-num">3</span>
+        <h2>实时高频跨平台价差监控</h2>
+        <span id="spread-meta" class="small muted"></span>
+        <span class="grow"></span>
+        <span id="spread-updated" class="small muted"></span>
+      </div>
+
+      <div class="toolbar">
+        <label class="small muted">配对组 <select id="filter-pair"><option value="all">全部已激活配对</option></select></label>
+        <input id="filter-search" type="text" placeholder="搜索币种，如 NVDA" size="18" />
+        <label class="check-item"><input id="filter-signal-only" type="checkbox" /> 只看达标信号</label>
+        <label class="small muted">显示 <select id="filter-limit">
+          <option value="50">前 50</option>
+          <option value="100" selected>前 100</option>
+          <option value="300">前 300</option>
+          <option value="0">全部</option>
+        </select></label>
+      </div>
+
+      <div id="maker-shadow-box" class="banner info hidden" style="margin-bottom:10px;"></div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>配对组</th>
+              <th>合约</th>
+              <th>时段</th>
+              <th class="num">往返费率</th>
+              <th class="num">当前基差</th>
+              <th class="num">正常基差 (P10~P90)</th>
+              <th class="num">偏离</th>
+              <th>最优方向</th>
+              <th class="num">可成交价差</th>
+              <th class="num">收敛到 0 净利</th>
+              <th class="num">回到正常净利</th>
+              <th>状态</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="spread-rows"></tbody>
+        </table>
+      </div>
+      <div id="spread-empty" class="empty-msg">等待实时 WebSocket 行情推送…</div>
+    </section>
+
+    <!-- ④ 持仓管理、对账、刷量统计与记录 -->
+    <section class="card" id="sec-positions">
+      <div class="card-head">
+        <span class="step-num">4</span>
+        <h2>持仓管理 · 实盘对账 · 各平台刷量统计</h2>
+        <span class="grow"></span>
+        <a class="btn sm" href="/api/duo/export/trades-live.csv">导出实盘 CSV</a>
+        <a class="btn sm" href="/api/duo/export/trades-paper.csv">导出纸面 CSV</a>
+        <a class="btn sm" href="/api/duo/export/live-ledger">下载实盘账本</a>
+      </div>
+
+      <div id="recon-box" class="banner info" style="margin-bottom:10px;">正在读取账户与对账状态…</div>
+      <div id="balance-tiles" class="stats-grid"></div>
+
+      <div class="small" style="font-weight:600;margin:8px 0 6px;">当前手里的双腿仓位</div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>仓位号</th>
+              <th>合约</th>
+              <th>做多腿</th>
+              <th>做空腿</th>
+              <th class="num">名义</th>
+              <th class="num">已收资金费</th>
+              <th class="num">浮盈 / 预估净额</th>
+              <th>状态</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="open-pos-rows"></tbody>
+        </table>
+      </div>
+      <div id="open-pos-empty" class="empty-msg">当前空仓</div>
+
+      <div class="split-grid">
+        <div>
+          <div class="small" style="font-weight:600;margin:8px 0 6px;">按交易所刷量成交额统计（全部累计）</div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>交易所</th>
+                  <th class="num">成交额 ($)</th>
+                  <th class="num">订单数</th>
+                  <th class="num">手续费 ($)</th>
+                  <th class="num">折合费率</th>
+                </tr>
+              </thead>
+              <tbody id="venue-stats-rows"></tbody>
+            </table>
+          </div>
+        </div>
+        <div>
+          <div class="small" style="font-weight:600;margin:8px 0 6px;">按币种盈亏统计（全部累计）</div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>币种</th>
+                  <th class="num">笔数</th>
+                  <th class="num">盈/亏</th>
+                  <th class="num">净盈亏 ($)</th>
+                  <th class="num">成交额 ($)</th>
+                </tr>
+              </thead>
+              <tbody id="symbol-stats-rows"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <details class="panel-fold" open>
+        <summary>最近结束的仓位（含已平仓 / 回滚 / 未成交记录）</summary>
+        <div class="toolbar">
+          <span id="closed-summary" class="small muted"></span>
+          <span class="grow"></span>
+          <button id="btn-clean-failed" class="btn sm hidden" type="button">清理未成交记录</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>仓位号</th>
+                <th>合约</th>
+                <th>两腿</th>
+                <th>状态</th>
+                <th>结束时间 (北京)</th>
+                <th class="num">已实现净盈亏 ($)</th>
+                <th>备注</th>
+              </tr>
+            </thead>
+            <tbody id="closed-pos-rows"></tbody>
+          </table>
+        </div>
+      </details>
+
+      <details class="panel-fold">
+        <summary>自动交易最近动作记录</summary>
+        <ul id="auto-events-list" class="events-list"></ul>
+      </details>
+
+      <details class="panel-fold">
+        <summary>底层高频引擎实时日志（已自动脱敏）</summary>
+        <pre id="engine-logs" class="log-box"></pre>
+      </details>
+    </section>
+  </main>
+
+  <!-- 改密码弹窗 -->
+  <div id="passwd-modal" class="modal-mask hidden">
+    <div class="modal-card">
+      <h3>修改面板登录密码</h3>
+      <label class="field"><span>当前密码</span><input id="pw-old" type="password" /></label>
+      <label class="field"><span>新密码（至少 8 位）</span><input id="pw-new" type="password" /></label>
+      <div id="pw-err" class="banner error hidden" style="margin-bottom:8px;"></div>
+      <div class="sub-actions" style="justify-content:flex-end;">
+        <button id="pw-cancel" class="btn" type="button">取消</button>
+        <button id="pw-submit" class="btn primary" type="button">确认修改</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

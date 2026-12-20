@@ -1,0 +1,12 @@
+/target
+/bin
+/lib
+/.venv
+/data
+*.jsonl
+*.jsonl.*
+.env
+.env.*
+__pycache__/
+*.py[cod]
+.DS_Store

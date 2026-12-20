@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>登录 · 多平台极速价差对冲</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body class="login-body">
+  <main class="login-card">
+    <div class="brand-row">
+      <span class="brand-dot"></span>
+      <h1>多平台极速价差对冲</h1>
+    </div>
+    <p class="login-sub">高频跨平台价差监控 &amp; 自动交易（多合一加密控制面板）</p>
+    <form id="login-form" autocomplete="off">
+      <label class="field">
+        <span>面板密码</span>
+        <input id="pw-input" type="password" placeholder="请输入安装时生成的面板密码" required autofocus />
+      </label>
+      <div id="login-err" class="banner error hidden"></div>
+      <button id="login-btn" type="submit" class="btn primary full">进入控制台</button>
+    </form>
+    <p class="login-foot muted small">忘记密码？在服务器执行 <code>./install.sh --reset-password</code></p>
+  </main>
+  <script src="/static/login.js"></script>
+</body>
+</html>
